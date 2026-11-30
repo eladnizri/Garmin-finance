@@ -78,23 +78,62 @@ const SYNCED_KEYS = [
   'selected_sports_v1',
 ];
 
+/* מתי נכתב כל מפתח מקומית. בלי זה המשיכה מהענן דרסה כתיבה מקומית טרייה
+ * שהדחיפה שלה עוד לא הספיקה לעבור — וכך אימון שנשמר כאן נמחק בפתיחה הבאה. */
+const SYNC_META = 'sync_meta_v1';
+
+function _syncMeta() {
+  try { return JSON.parse(localStorage.getItem(SYNC_META)) || {}; } catch { return {}; }
+}
+function _setSyncMeta(key, iso) {
+  try {
+    const m = _syncMeta();
+    m[key] = iso;
+    _origSetItem(SYNC_META, JSON.stringify(m));
+  } catch {}
+}
+/* מפתח שנכתב לפני שהמעקב הזה היה קיים חוזר 0 — ואז הענן מנצח, כמו קודם */
+function _localTime(key) {
+  const t = Date.parse(_syncMeta()[key] || '');
+  return Number.isNaN(t) ? 0 : t;
+}
+
 async function _pullSettingsFromCloud() {
   if (!_currentUser) return;
-  const { data } = await sb.from('user_settings')
-    .select('key, value')
+  const { data, error } = await sb.from('user_settings')
+    .select('key, value, updated_at')
     .eq('user_id', _currentUser.id);
+  if (error) { console.error('Settings pull failed:', error); return; }
 
-  // Pull cloud → localStorage (cloud wins for existing keys)
+  const cloudKeys = new Set();
+  const pushes = [];
+  const now = new Date().toISOString();
+
+  // הענן מנצח רק אם הוא חדש יותר מהכתיבה המקומית האחרונה
   for (const row of (data || [])) {
+    cloudKeys.add(row.key);
+    const cloudT = Date.parse(row.updated_at || '') || 0;
+    const localT = _localTime(row.key);
+    if (localT > cloudT) {
+      // המקומי טרי יותר — הדחיפה הקודמת לא עברה. דוחפים אותו במקום לדרוס.
+      try {
+        const raw = localStorage.getItem(row.key);
+        if (raw != null) {
+          let jsonVal;
+          try { jsonVal = JSON.parse(raw); } catch { jsonVal = raw; }
+          pushes.push({ user_id: _currentUser.id, key: row.key, value: jsonVal, updated_at: now });
+        }
+      } catch {}
+      continue;
+    }
     try {
       const val = typeof row.value === 'string' ? row.value : JSON.stringify(row.value);
       _origSetItem(row.key, val);
+      _setSyncMeta(row.key, row.updated_at || now);
     } catch {}
   }
 
-  // Push ALL local keys to cloud (upsert — safe to call every time)
-  const cloudKeys = new Set((data || []).map(r => r.key));
-  const pushes = [];
+  // מפתחות שקיימים מקומית אך עוד לא בענן
   for (const key of SYNCED_KEYS) {
     if (cloudKeys.has(key)) continue;
     try {
@@ -102,17 +141,18 @@ async function _pullSettingsFromCloud() {
       if (raw == null) continue;
       let jsonVal;
       try { jsonVal = JSON.parse(raw); } catch { jsonVal = raw; }
-      pushes.push({
-        user_id: _currentUser.id, key, value: jsonVal,
-        updated_at: new Date().toISOString(),
-      });
+      pushes.push({ user_id: _currentUser.id, key, value: jsonVal, updated_at: now });
     } catch {}
   }
+
   if (pushes.length) {
-    const { error } = await sb.from('user_settings')
+    const { error: pErr } = await sb.from('user_settings')
       .upsert(pushes, { onConflict: 'user_id,key' });
-    if (error) console.error('Settings push failed:', error);
-    else console.log(`Pushed ${pushes.length} settings to cloud`);
+    if (pErr) console.error('Settings push failed:', pErr);
+    else {
+      for (const p of pushes) _setSyncMeta(p.key, p.updated_at);
+      console.log(`Pushed ${pushes.length} settings to cloud`);
+    }
   }
 }
 
@@ -136,6 +176,7 @@ async function forceSyncSettings() {
     const { error } = await sb.from('user_settings')
       .upsert(pushes, { onConflict: 'user_id,key' });
     if (error) console.error('Force sync failed:', error);
+    else for (const p of pushes) _setSyncMeta(p.key, p.updated_at);
     return !error;
   }
   return true;
@@ -149,12 +190,16 @@ const _origRemoveItem = localStorage.removeItem.bind(localStorage);
 localStorage.setItem = function(key, value) {
   _origSetItem(key, value);
   if (_currentUser && SYNCED_KEYS.includes(key)) {
+    const stamp = new Date().toISOString();
+    // רושמים מיד, לפני הרשת: אם הדחיפה תיכשל, המשיכה הבאה תדע שהמקומי טרי
+    _setSyncMeta(key, stamp);
     let jsonVal;
     try { jsonVal = JSON.parse(value); } catch { jsonVal = value; }
     sb.from('user_settings').upsert({
-      user_id: _currentUser.id, key, value: jsonVal,
-      updated_at: new Date().toISOString(),
-    }, { onConflict: 'user_id,key' }).then(() => {});
+      user_id: _currentUser.id, key, value: jsonVal, updated_at: stamp,
+    }, { onConflict: 'user_id,key' }).then(({ error }) => {
+      if (error) console.error(`Cloud push failed for ${key}:`, error);
+    });
   }
 };
 

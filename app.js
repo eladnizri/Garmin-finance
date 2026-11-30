@@ -2958,9 +2958,8 @@ function renderWorkout(animate) {
             </div>
           </div>`;
         }).join('')}
+        <button class="tm-addset" data-tool="addset">+ הוסף סט</button>
       </div>
-
-      <button class="tm-addset" data-tool="addset">+ הוסף סט</button>
 
       <div class="tm-tools">
         <button data-tool="skip">${e.skipped ? 'בטל דילוג' : 'דלג על התרגיל'}</button>
