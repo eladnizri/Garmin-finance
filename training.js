@@ -153,6 +153,8 @@ function renderLab() {
   const trends = exerciseTrends();
   const stuck = trends.filter(t => t.state !== 'up');
   const moving = trends.filter(t => t.state === 'up');
+  // שני הבלוקים התחתונים ניזונים מ-HRV/דופק/ק״מ ריצה — בלי גרמין המונה שלהם לעולם לא יזוז
+  const noGarmin = typeof isNoGarminMode === 'function' && isNoGarminMode();
 
   let body = '';
   if (!trends.length) {
@@ -177,7 +179,7 @@ function renderLab() {
   el.innerHTML = `<article class="card">
     <div class="card-head"><h2>${icon('chart', 18)} התקדמות לפי תרגיל</h2>
       ${trends.length ? `<span class="unit">${trends.length} תרגילים</span>` : ''}</div>
-    ${body}${recoveryBlock()}${interferenceBlock()}
+    ${body}${noGarmin ? '' : recoveryBlock() + interferenceBlock()}
   </article>`;
 }
 

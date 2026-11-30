@@ -4210,6 +4210,7 @@ document.addEventListener('click', e => {
   if (!e.target.closest('#no-garmin-toggle')) return;
   const on = $('no-garmin-toggle').getAttribute('aria-checked') !== 'true';
   setNoGarminMode(on);
+  if (typeof renderLab === 'function') renderLab();
   toast(on ? 'מצב ללא גרמין הופעל — מציג כוח בלבד' : 'מצב רגיל — כל העמודים זמינים');
 });
 
