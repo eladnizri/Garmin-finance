@@ -1335,6 +1335,12 @@ button.tm-v:active { color: var(--primary-500); }
 .tm-sets[data-n="3"] .tm-ok { height: 44px; }
 
 /* שורת הכלים — דלג · החלף · תרגיל אחר */
+.tm-addset {
+  flex: none; width: 100%; min-height: 44px; margin-top: 10px;
+  border: 1px dashed var(--line); border-radius: var(--r-sm); background: transparent;
+  color: var(--primary-500); font-size: .88rem; font-weight: 700; cursor: pointer;
+}
+.tm-addset:active { background: var(--primary-soft); }
 .tm-tools { flex: none; display: flex; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .tm-tools button {
   flex: 1; background: none; border: none; font-family: inherit;

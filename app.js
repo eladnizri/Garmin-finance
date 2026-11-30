@@ -2618,6 +2618,20 @@ $('pick-modal').addEventListener('click', e => {
   if (row) { closePicker(); startWorkout(row.dataset.pick); }
 });
 
+/* סטים לפתיחת תרגיל: המשקל והחזרות שבוצעו בפועל בפעם הקודמת הם נקודת
+ * הפתיחה הטבעית. אין היסטוריה — נופלים לתבנית התוכנית. pReps נשאר תמיד
+ * מהתוכנית, כי הוא מודד השלמה מול היעד המתוכנן ולא מול הביצוע הקודם. */
+function seedSets(ex) {
+  const tpl = (ex.sets || []).map(s => ({ pReps: s.reps, reps: s.reps, kg: s.kg, done: false }));
+  const prev = prevEntry(ex.name);
+  const did = prev ? (prev.entry.sets || []).filter(s => s.done) : [];
+  if (!did.length) return tpl;
+  return tpl.map((s, i) => {
+    const p = did[i] || did[did.length - 1];
+    return { ...s, reps: p.reps, kg: p.kg };
+  });
+}
+
 function startWorkout(programId) {
   if (!programs.length) { openProgram(); return; }
   if (active && !confirm('יש אימון פתוח. להתחיל אימון חדש במקומו?')) { openWorkout(); return; }
@@ -2629,7 +2643,7 @@ function startWorkout(programId) {
       exId: ex.id, name: ex.name, primary: ex.primary || '', secondary: (ex.secondary || []).slice(),
       reps2: ex.reps2 || null,
       sub: null, skipped: false,
-      sets: (ex.sets || []).map(s => ({ pReps: s.reps, reps: s.reps, kg: s.kg, done: false })),
+      sets: seedSets(ex),
     })),
   };
   saveActive();
@@ -2657,9 +2671,11 @@ function goToExercise(i) {
 function advanceIfDone() {
   const cur = active.entries[active.idx];
   if (!cur || !entryDone(cur)) return false;
-  const next = nextOpenIdx(active.idx);
+  const from = active.idx;
+  const next = nextOpenIdx(from);
   if (next < 0) return false;
-  setTimeout(() => { if (active) goToExercise(next); }, 520);
+  // אם בינתיים עברת ידנית לתרגיל אחר — לא חוטפים לך את המסך
+  setTimeout(() => { if (active && active.idx === from) goToExercise(next); }, 520);
   return true;
 }
 /* רק הנקודות — כדי לא לבנות מחדש את הכרטיסים באמצע גלילה */
@@ -2740,6 +2756,41 @@ function finishWorkout() {
 /* מצב עריכה של תא משקל בתוך מצב אימון: {ei, si} או null */
 let tmEdit = null;
 
+/* עדכון נקודתי של סט בודד. בנייה מחדש של כל הכרטיסים על כל לחיצת +/−
+ * זרקה את הגלילה ואת שדה הקלט הפתוח — כאן נוגעים רק במה שהשתנה. */
+function patchSet(ei, si) {
+  const entry = active?.entries[ei];
+  const s = entry?.sets[si];
+  if (!s) return;
+  const row = $('tm-body').querySelector(`.tm-set[data-ei="${ei}"][data-si="${si}"]`);
+  if (!row) { renderWorkout(); return; }
+  const kgEl = row.querySelector('.tm-v');
+  if (kgEl) kgEl.textContent = fmt(s.kg, s.kg % 1 ? 1 : 0);
+  const repEl = row.querySelectorAll('.tm-field')[1]?.querySelector('b');
+  if (repEl) repEl.textContent = s.reps;
+  row.classList.toggle('done', !!s.done);
+
+  const card = $('tm-body').querySelector(`[data-card="${ei}"]`);
+  if (card) {
+    card.classList.toggle('complete', entryDone(entry));
+    card.classList.toggle('skipped', !!entry.skipped);
+    const pos = card.querySelector('.tm-pos b');
+    if (pos) pos.textContent = `${entry.sets.filter(x => x.done).length}/${entry.sets.length}`;
+  }
+  patchProgress();
+  renderDots();
+}
+
+/* פס ההתקדמות ומונה הסטים בראש מצב האימון */
+function patchProgress() {
+  if (!active) return;
+  const es = active.entries;
+  const total = es.reduce((a, e) => a + e.sets.length, 0);
+  const done = es.reduce((a, e) => a + e.sets.filter(s => s.done).length, 0);
+  $('tm-prog').innerHTML = `<i style="width:${total ? Math.round(done / total * 100) : 0}%"></i>`;
+  $('tm-count').textContent = `${done}/${total} סטים`;
+}
+
 /* מרנדר את כל התרגילים כפייג'ר אופקי — כך שההחלקה היא גלילה טבעית של
  * הדפדפן, באותה מוסכמת scroll-snap שבה עובד הפייג'ר הראשי של האפליקציה. */
 function renderWorkout(animate) {
@@ -2813,6 +2864,8 @@ function renderWorkout(animate) {
           </div>`;
         }).join('')}
       </div>
+
+      <button class="tm-addset" data-tool="addset">+ הוסף סט</button>
 
       <div class="tm-tools">
         <button data-tool="skip">${e.skipped ? 'בטל דילוג' : 'דלג על התרגיל'}</button>
@@ -3101,6 +3154,16 @@ $('tm-body').addEventListener('click', e => {
     const t = tool.dataset.tool;
     if (t === 'skip') {
       if (cur.skipped) { cur.skipped = false; saveActive(); renderWorkout(); } else skipExercise(ei);
+    } else if (t === 'addset') {
+      // הסט החדש ממשיך מהאחרון — אותו משקל וחזרות, כדי שלא צריך להזין מחדש
+      const last = cur.sets[cur.sets.length - 1];
+      cur.sets.push(last
+        ? { pReps: last.pReps ?? last.reps, reps: last.reps, kg: last.kg, done: false }
+        : { pReps: 10, reps: 10, kg: 20, done: false });
+      cur.skipped = false;
+      haptic(10);
+      saveActive();
+      renderWorkout();
     } else if (t === 'switch') openSwitcher();
     else if (t === 'sub') {
       if (cur.sub) { cur.sub = null; saveActive(); renderWorkout(); } else substituteExercise(ei);
@@ -3126,9 +3189,9 @@ $('tm-body').addEventListener('click', e => {
     if (s.done) entry.skipped = false;   // סימון סט מחזיר תרגיל שדולג
     haptic(s.done ? 12 : 6);
   }
-  tmEdit = null;
-  saveActive();
-  renderWorkout();
+  // שדה משקל פתוח במקום אחר — סוגרים אותו ברנדור מלא, אחרת מעדכנים נקודתית
+  if (tmEdit) { tmEdit = null; saveActive(); renderWorkout(); }
+  else { saveActive(); patchSet(ei, si); }
   if (act === 'done' && s.done) advanceIfDone();
 });
 /* נקודות ההתקדמות בכותרת — קפיצה ישירה לתרגיל */
@@ -3161,6 +3224,13 @@ $('tm-body').addEventListener('change', e => {
   const v = parseFloat(e.target.value);
   if (s && !Number.isNaN(v) && v >= 0) s.kg = v;
   tmEdit = null; saveActive(); renderWorkout();
+});
+/* שמירה תוך כדי הקלדה — אחרת ערך שהוקלד ולא אושר ב-blur היה אובד ברנדור */
+$('tm-body').addEventListener('input', e => {
+  if (!e.target.classList.contains('tm-kgin') || !active || !tmEdit) return;
+  const s = active.entries[tmEdit.ei]?.sets[tmEdit.si];
+  const v = parseFloat(e.target.value);
+  if (s && !Number.isNaN(v) && v >= 0) { s.kg = v; saveActive(); }
 });
 $('tm-body').addEventListener('keydown', e => {
   if (e.target.classList.contains('tm-kgin') && e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
