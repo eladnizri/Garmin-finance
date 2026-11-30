@@ -2632,9 +2632,15 @@ function seedSets(ex) {
   });
 }
 
-function startWorkout(programId) {
+async function startWorkout(programId) {
   if (!programs.length) { openProgram(); return; }
-  if (active && !confirm('יש אימון פתוח. להתחיל אימון חדש במקומו?')) { openWorkout(); return; }
+  if (active) {
+    const ok = await askConfirm('יש אימון פתוח', {
+      note: `האימון "${active.programName}" עדיין פתוח. להתחיל אימון חדש במקומו? מה שסימנת בו לא יישמר.`,
+      ok: 'התחל חדש', cancel: 'חזור לאימון', danger: true,
+    });
+    if (!ok) { openWorkout(); return; }
+  }
   const p = programs.find(x => x.id === programId) || programs[0];
   active = {
     id: uid(), date: todayISO(), started: Date.now(),
@@ -2699,10 +2705,13 @@ function skipExercise(ei) {
   if (next < 0) toast('כל התרגילים טופלו'); else goToExercise(next);
 }
 /* תרגיל חלופי שעובד על אותם שרירים — נספר לקבוצת השריר, לא ל-overload */
-function substituteExercise(ei) {
+async function substituteExercise(ei) {
   const cur = active.entries[ei];
   if (!cur) return;
-  const name = prompt('איזה תרגיל אתה מבצע במקום?', cur.sub || '');
+  const name = await askText('תרגיל חלופי', {
+    value: cur.sub || '', placeholder: 'שם התרגיל שאתה מבצע',
+    note: `במקום <b>${cur.name}</b>. ייספר לקבוצת השריר, אבל לא למעקב ההתקדמות של התרגיל המקורי.`,
+  });
   if (name === null) return;
   const t = name.trim();
   cur.sub = t || null;
@@ -2721,15 +2730,25 @@ function closeWorkout() {
   document.body.classList.remove('tm-open');
   tmEdit = null;
 }
-function discardWorkout() {
-  if (!confirm('לבטל את האימון? מה שסימנת לא יישמר.')) return;
+async function discardWorkout() {
+  const st = active ? sessionStats(active) : { sets: 0 };
+  const ok = await askConfirm('לבטל את האימון?', {
+    note: st.sets ? `${st.sets} סטים שסימנת יימחקו ולא יישמרו בהיסטוריה.`
+      : 'לא סימנת סטים, אז לא ייאבד מידע.',
+    ok: 'בטל אימון', cancel: 'המשך אימון', danger: true,
+  });
+  if (!ok) return;
   active = null; saveActive(); closeWorkout(); renderTrain();
 }
-function finishWorkout() {
+async function finishWorkout() {
   if (!active) return;
   const st = sessionStats(active);
   if (!st.sets) {
-    if (!confirm('לא סומן אף סט. לסיים בלי לשמור?')) return;
+    const ok = await askConfirm('לא סומן אף סט', {
+      note: 'בלי סטים מסומנים אין מה לשמור. לסגור את האימון?',
+      ok: 'סגור בלי לשמור', cancel: 'חזור לאימון', danger: true,
+    });
+    if (!ok) return;
     active = null; saveActive(); closeWorkout(); renderTrain(); return;
   }
   // שומרים רק את מה שבוצע בפועל — סט שלא סומן לא קרה
@@ -2752,6 +2771,82 @@ function finishWorkout() {
   if (typeof renderLab === 'function') renderLab();
   showSummary(rec);
 }
+
+/* =========================================================================
+ * דיאלוג אישור / קלט — מחליף confirm ו-prompt, שחסומים בחלק מה-webviews
+ * ומחזירים שם false/null בלי להציג כלום.
+ * ========================================================================= */
+let askResolve = null;
+
+function askClose(val) {
+  const r = askResolve;
+  askResolve = null;
+  $('ask-modal').classList.add('hidden');
+  document.body.classList.remove('ask-open');
+  if (r) r(val);
+}
+
+function askOpen({ title, note = '', field = '', choices = '', actions, focus }) {
+  // דיאלוג פתוח כבר — סוגרים אותו כ"ביטול" כדי שלא ייתקע ממתין לנצח
+  if (askResolve) askClose(null);
+  $('ask-title').textContent = title;
+  const noteEl = $('ask-note');
+  noteEl.innerHTML = note;
+  noteEl.classList.toggle('hidden', !note);
+  $('ask-field').innerHTML = field;
+  $('ask-choices').innerHTML = choices;
+  $('ask-actions').innerHTML = actions;
+  $('ask-modal').classList.remove('hidden');
+  document.body.classList.add('ask-open');
+  if (focus) requestAnimationFrame(() => { const i = $(focus); if (i) { i.focus(); i.select?.(); } });
+  return new Promise(res => { askResolve = res; });
+}
+
+/* אישור כן/לא. danger מסמן פעולה הרסנית באדום. */
+function askConfirm(title, { note = '', ok = 'אישור', cancel = 'ביטול', danger = false } = {}) {
+  return askOpen({
+    title, note,
+    actions: `<button type="button" class="btn-ghost" data-ask="0">${cancel}</button>
+      <button type="button" class="btn-primary ${danger ? 'btn-danger' : ''}" data-ask="1">${ok}</button>`,
+  }).then(v => v === '1');
+}
+
+/* קלט טקסט. מחזיר את הטקסט, או null אם בוטל. */
+function askText(title, { value = '', note = '', placeholder = '', ok = 'שמירה' } = {}) {
+  return askOpen({
+    title, note,
+    field: `<label class="field ask-input">
+      <input type="text" id="ask-in" value="${String(value).replace(/"/g, '&quot;')}"
+        placeholder="${placeholder.replace(/"/g, '&quot;')}" autocomplete="off"></label>`,
+    actions: `<button type="button" class="btn-ghost" data-ask="">ביטול</button>
+      <button type="button" class="btn-primary" data-ask="ok">${ok}</button>`,
+    focus: 'ask-in',
+  }).then(v => v === 'ok' ? ($('ask-in')?.value ?? '') : null);
+}
+
+/* בחירה מרשימת פעולות. כל אפשרות היא {key, label, sub, danger}. */
+function askChoice(title, options, { note = '' } = {}) {
+  return askOpen({
+    title, note,
+    choices: `<div class="ask-list">${options.map(o =>
+      `<button type="button" class="ask-row ${o.danger ? 'danger' : ''}" data-ask="${o.key}">
+        <span class="ask-row-lb">${o.label}</span>
+        ${o.sub ? `<small>${o.sub}</small>` : ''}</button>`).join('')}</div>`,
+    actions: `<button type="button" class="btn-ghost tr-wide" data-ask="">ביטול</button>`,
+  });
+}
+
+$('ask-modal').addEventListener('click', e => {
+  if (e.target.closest('[data-close]')) { askClose(null); return; }
+  const b = e.target.closest('[data-ask]');
+  if (b) askClose(b.dataset.ask || null);
+});
+$('ask-modal').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 'ask-in') { e.preventDefault(); askClose('ok'); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && askResolve) askClose(null);
+});
 
 /* מצב עריכה של תא משקל בתוך מצב אימון: {ei, si} או null */
 let tmEdit = null;
@@ -3089,33 +3184,46 @@ function saveProgram() {
   renderTrain();
   toast('התוכנית נשמרה');
 }
-function deleteProgram() {
+async function deleteProgram() {
   if (!pgDraft || !programs.some(p => p.id === pgDraft.id)) { closeProgram(); return; }
-  if (!confirm('למחוק את התוכנית? האימונים שכבר תועדו יישארו.')) return;
+  const ok = await askConfirm('למחוק את התוכנית?', {
+    note: `"${pgDraft.name || 'ללא שם'}" תימחק. האימונים שכבר תועדו לפיה יישארו בהיסטוריה.`,
+    ok: 'מחק תוכנית', cancel: 'ביטול', danger: true,
+  });
+  if (!ok) return;
   programs = programs.filter(p => p.id !== pgDraft.id);
   savePrograms(); closeProgram(); renderTrain();
 }
 
 /* ---------- עריכת אימון שנשמר ---------- */
-function openPastSession(sid) {
+async function openPastSession(sid) {
   const s = sessions.find(x => x.id === sid);
   if (!s) return;
   const st = sessionStats(s);
   const lines = s.entries.map(e => `${e.name}: ${e.sets.map(x =>
     `${fmt(x.kg, x.kg % 1 ? 1 : 0)}×${x.reps}`).join(', ')}`).join('\n');
-  const choice = prompt(
-    `${longDate(s.date)} · ${s.programName}\n${st.sets} סטים\n\n`
-    + `${lines}\n\n${s.note ? `הערה: ${s.note}\n\n` : ''}`
-    + 'להמשך עריכה הקלד:\n"מחק" — למחיקת האימון\n"הערה" — לעריכת ההערה',
-    '');
-  if (choice === null) return;
-  const c = choice.trim();
-  if (c === 'מחק') {
-    if (!confirm('למחוק את האימון הזה מההיסטוריה?')) return;
+  const detail = `<div class="ask-sess">${s.entries.map(e =>
+    `<div class="ask-sess-row"><b>${e.sub || e.name}</b><span>${e.sets.map(x =>
+      `${fmt(x.kg, x.kg % 1 ? 1 : 0)}×${x.reps}`).join(' · ')}</span></div>`).join('')}
+    ${s.note ? `<p class="ask-sess-note">${icon('info', 13)} ${s.note}</p>` : ''}</div>`;
+
+  const c = await askChoice(`${longDate(s.date)} · ${s.programName}`, [
+    { key: 'note', label: s.note ? 'עריכת ההערה' : 'הוספת הערה' },
+    { key: 'del', label: 'מחיקת האימון', sub: 'יוסר מההיסטוריה ומהמעקב', danger: true },
+  ], { note: `<b>${st.sets} סטים</b>${detail}` });
+
+  if (c === 'del') {
+    const ok = await askConfirm('למחוק את האימון?', {
+      note: `${longDate(s.date)} · ${s.programName} — ${st.sets} סטים. הפעולה אינה הפיכה.`,
+      ok: 'מחק', cancel: 'ביטול', danger: true,
+    });
+    if (!ok) return;
     sessions = sessions.filter(x => x.id !== sid);
-    saveSessions(); renderTrain(); toast('האימון נמחק');
-  } else if (c === 'הערה') {
-    const n = prompt('הערה לאימון:', s.note || '');
+    saveSessions(); renderTrain();
+    if (typeof renderLab === 'function') renderLab();
+    toast('האימון נמחק');
+  } else if (c === 'note') {
+    const n = await askText('הערה לאימון', { value: s.note || '', placeholder: 'איך הרגשת, מה לשנות בפעם הבאה' });
     if (n === null) return;
     s.note = n.trim(); saveSessions(); toast('ההערה עודכנה');
   }
@@ -3254,10 +3362,15 @@ $('program-modal').addEventListener('click', e => {
   }
   if (e.target.closest('#pg-newprog')) { openProgram(); return; }
   if (e.target.closest('#pg-starter')) {
-    if (!confirm('להחליף את כל התוכניות בשתי תוכניות הבסיס A ו-B? האימונים שכבר תועדו יישארו.')) return;
-    programs = starterPrograms();
-    savePrograms(); closeProgram(); renderTrain(); haptic(10);
-    toast('אימון A ו-B הותקנו');
+    askConfirm('להתקין את תוכניות הבסיס?', {
+      note: `כל התוכניות הקיימות (${programs.length}) יוחלפו בשתי תוכניות הבסיס A ו-B. האימונים שכבר תועדו יישארו בהיסטוריה.`,
+      ok: 'החלף תוכניות', cancel: 'ביטול', danger: true,
+    }).then(ok => {
+      if (!ok) return;
+      programs = starterPrograms();
+      savePrograms(); closeProgram(); renderTrain(); haptic(10);
+      toast('אימון A ו-B הותקנו');
+    });
     return;
   }
   const other = e.target.closest('.pg-other');
@@ -4065,7 +4178,11 @@ function importBackup(file) {
     try {
       const b = JSON.parse(reader.result);
       if (typeof b !== 'object' || !b) throw new Error('bad');
-      if (!confirm('הייבוא ידרוס את הנתונים המקומיים הנוכחיים. להמשיך?')) return;
+      const ok = await askConfirm('לייבא את הגיבוי?', {
+        note: 'הייבוא ידרוס את הנתונים המקומיים הנוכחיים — פרופיל, תוכניות, אימונים ושקילות. הפעולה אינה הפיכה.',
+        ok: 'ייבא ודרוס', cancel: 'ביטול', danger: true,
+      });
+      if (!ok) return;
       if (b.profile) saveProfileObj(b.profile);
       if (Array.isArray(b.weight_log_v1)) { weights = b.weight_log_v1; saveWeights(); }
       if (b.strength_checks_v1 && typeof b.strength_checks_v1 === 'object') { strengthChecks = b.strength_checks_v1; saveStrength(); }

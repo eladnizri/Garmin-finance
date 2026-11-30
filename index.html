@@ -586,6 +586,21 @@
       </div>
     </div>
 
+    <!-- ===== דיאלוג אישור / קלט (מחליף confirm ו-prompt) ===== -->
+    <div id="ask-modal" class="modal hidden">
+      <div class="modal-backdrop" data-close></div>
+      <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="ask-title">
+        <div class="modal-head">
+          <h2 id="ask-title"></h2>
+          <button class="icon-btn" data-close aria-label="סגור">✕</button>
+        </div>
+        <p class="modal-note" id="ask-note"></p>
+        <div id="ask-field"></div>
+        <div id="ask-choices"></div>
+        <div class="modal-actions" id="ask-actions"></div>
+      </div>
+    </div>
+
     <!-- ===== סיכום בסוף האימון ===== -->
     <div id="train-summary" class="modal hidden">
       <div class="modal-backdrop" data-close></div>
