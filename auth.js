@@ -98,6 +98,22 @@ function _localTime(key) {
   return Number.isNaN(t) ? 0 : t;
 }
 
+/* מפתחות שהם יומנים של רשומות — ממוזגים לפי id/date במקום שאחד ידרוס את השני.
+ * כך אימון שנשמר מקומית לא נאבד גם אם הדחיפה לענן נכשלה. */
+const MERGE_KEYS = new Set([
+  'strength_sessions_v1', 'weight_log_v1', 'runs_history_v1',
+]);
+
+function _mergeArrayById(local, cloud) {
+  if (!Array.isArray(local)) return Array.isArray(cloud) ? cloud : [];
+  if (!Array.isArray(cloud)) return local;
+  const map = new Map();
+  // ענן קודם — רשומות מקומיות שאינן בענן מתווספות (אך לא מדרסות)
+  for (const item of cloud) { const k = item.id ?? item.date; if (k != null) map.set(k, item); }
+  for (const item of local) { const k = item.id ?? item.date; if (k != null && !map.has(k)) map.set(k, item); }
+  return [...map.values()];
+}
+
 async function _pullSettingsFromCloud() {
   if (!_currentUser) return;
   const { data, error } = await sb.from('user_settings')
@@ -109,11 +125,30 @@ async function _pullSettingsFromCloud() {
   const pushes = [];
   const now = new Date().toISOString();
 
-  // הענן מנצח רק אם הוא חדש יותר מהכתיבה המקומית האחרונה
   for (const row of (data || [])) {
     cloudKeys.add(row.key);
     const cloudT = Date.parse(row.updated_at || '') || 0;
     const localT = _localTime(row.key);
+
+    if (MERGE_KEYS.has(row.key)) {
+      // מפתח יומן — ממזגים תמיד כדי שרשומות מקומיות שלא עלו לענן לא יאבדו
+      try {
+        const localRaw = localStorage.getItem(row.key);
+        const localArr = localRaw ? JSON.parse(localRaw) : [];
+        const cloudArr = Array.isArray(row.value) ? row.value
+          : (typeof row.value === 'string' ? JSON.parse(row.value) : []);
+        const merged = _mergeArrayById(localArr, cloudArr);
+        const mergedStr = JSON.stringify(merged);
+        _origSetItem(row.key, mergedStr);
+        _setSyncMeta(row.key, now);
+        // אם המיזוג הוסיף רשומות מקומיות — דוחפים ענן
+        if (merged.length > cloudArr.length) {
+          pushes.push({ user_id: _currentUser.id, key: row.key, value: merged, updated_at: now });
+        }
+      } catch {}
+      continue;
+    }
+
     if (localT > cloudT) {
       // המקומי טרי יותר — הדחיפה הקודמת לא עברה. דוחפים אותו במקום לדרוס.
       try {
