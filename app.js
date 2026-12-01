@@ -2864,6 +2864,9 @@ function patchSet(ei, si) {
   const repEl = row.querySelectorAll('.tm-field')[1]?.querySelector('b');
   if (repEl) repEl.textContent = s.reps;
   row.classList.toggle('done', !!s.done);
+  // הכפתור מציג מספר כשלא בוצע וסימן ✓ כשבוצע
+  const okBtn = row.querySelector('.tm-ok');
+  if (okBtn) okBtn.innerHTML = s.done ? icon('check', 20) : `<span class="tm-si">${si + 1}</span>`;
 
   const card = $('tm-body').querySelector(`[data-card="${ei}"]`);
   if (card) {
@@ -2936,8 +2939,8 @@ function renderWorkout(animate) {
           const kgTxt = fmt(s.kg, s.kg % 1 ? 1 : 0);
           return `<div class="tm-set ${s.done ? 'done' : ''}" data-ei="${ei}" data-si="${si}">
             <div class="tm-shead">
+              <button class="tm-ok" data-act="done" aria-label="${s.done ? 'בוטל סימון בוצע' : 'סמן בוצע'}">${s.done ? icon('check', 20) : `<span class="tm-si">${si + 1}</span>`}</button>
               <span class="tm-n">סט ${si + 1}</span>
-              <button class="tm-ok" data-act="done" aria-label="בוצע">${icon('check', 20)}</button>
             </div>
             <div class="tm-fields">
               <div class="tm-field">

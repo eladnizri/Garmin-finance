@@ -1295,8 +1295,9 @@ body.tm-open { overflow: hidden; }
   background: var(--surface); color: var(--muted); display: grid; place-items: center;
   box-shadow: var(--shadow-sm); transition: transform .12s, background .18s, color .18s;
 }
-.tm-set.done .tm-ok { background: var(--primary); color: #fff; box-shadow: 0 4px 12px -4px rgba(0, 122, 255, .5); }
+.tm-set.done .tm-ok { background: var(--primary); color: #fff; }
 .tm-ok:active { transform: scale(.92); }
+.tm-si { font-size: .9rem; font-weight: 800; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
 .tm-fields { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tm-field { display: flex; align-items: center; gap: 3px; }
@@ -1333,6 +1334,12 @@ button.tm-v:active { color: var(--primary-500); }
 .tm-sets[data-n="3"] .tm-set { gap: 12px; padding: 14px 13px; }
 .tm-sets[data-n="3"] .tm-pm { height: 44px; }
 .tm-sets[data-n="3"] .tm-ok { height: 44px; }
+/* 4+ סטים — גובה מינימלי קטן יותר ופקדים קומפקטיים כדי שיישבו בלי גלילה */
+.tm-sets[data-n="4"] .tm-set, .tm-sets[data-n="5"] .tm-set { gap: 8px; padding: 10px 12px; }
+.tm-sets[data-n="4"] .tm-pm, .tm-sets[data-n="5"] .tm-pm { height: 38px; }
+.tm-sets[data-n="4"] .tm-ok, .tm-sets[data-n="5"] .tm-ok { height: 38px; }
+.tm-sets[data-n="4"] .tm-fv b, .tm-sets[data-n="4"] .tm-v,
+.tm-sets[data-n="5"] .tm-fv b, .tm-sets[data-n="5"] .tm-v { font-size: 1.14rem; }
 
 /* שורת הכלים — דלג · החלף · תרגיל אחר */
 /* ===== דיאלוג אישור / קלט ===== */
